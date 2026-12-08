@@ -18,22 +18,40 @@ function fail(int $status, string $code, string $message): never
     respond($status, ['error' => ['code' => $code, 'message' => $message]]);
 }
 
-if (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) !== '/api/cart/calculate') {
-    fail(404, 'not_found', 'Route not found.');
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$allowedMethod = match ($path) {
+    '/', '/api/catalog' => 'GET',
+    '/api/cart/calculate' => 'POST',
+    default => fail(404, 'not_found', 'Route not found.'),
+};
+if ($_SERVER['REQUEST_METHOD'] !== $allowedMethod) {
+    header('Allow: ' . $allowedMethod);
+    fail(405, 'method_not_allowed', 'Use ' . $allowedMethod . '.');
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Allow: POST');
-    fail(405, 'method_not_allowed', 'Use POST.');
+if ($path === '/') {
+    header('Content-Type: text/html; charset=utf-8');
+    readfile(__DIR__ . '/cart.html');
+    exit;
 }
 
-$contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
-if ($contentType !== 'application/json') {
-    fail(415, 'unsupported_media_type', 'Use application/json.');
+if ($path === '/api/cart/calculate') {
+    $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
+    if ($contentType !== 'application/json') {
+        fail(415, 'unsupported_media_type', 'Use application/json.');
+    }
 }
 
 try {
     $shop = json_decode(file_get_contents(__DIR__ . '/../config/shop.json'), true, flags: JSON_THROW_ON_ERROR);
+    if ($path === '/api/catalog') {
+        $products = [];
+        foreach ($shop['products'] as $sku => $product) {
+            $products[] = ['sku' => $sku, 'name' => $product['name'], 'price' => $product['price']];
+        }
+        respond(200, ['products' => $products]);
+    }
+
     $body = file_get_contents('php://input', length: 32769);
     if ($body === false) {
         throw new RuntimeException('Cannot read request body.');

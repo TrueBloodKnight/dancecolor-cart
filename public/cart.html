@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Корзина · Dancecolor</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f3f5f1; color: #17241b; font: 16px/1.5 system-ui, sans-serif }
+    main { max-width: 62rem; margin: 3rem auto; padding: 0 1rem }
+    h1 { font-size: clamp(2rem, 6vw, 3rem); margin: 0 0 1.25rem }
+    h2 { font-size: 1.25rem; margin: 0 0 1rem }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem; align-items: start }
+    .panel { background: white; border: 1px solid #d5dfd6; border-radius: 14px; padding: 1.25rem }
+    fieldset { display: grid; gap: .9rem; border: 0; padding: 0; margin: 0; min-width: 0 }
+    label { display: grid; gap: .25rem }
+    .product, .check, .amount { display: flex; justify-content: space-between; align-items: center; gap: .75rem }
+    .check { justify-content: flex-start }
+    small, .secondary { color: #506055 }
+    input, select, button { font: inherit }
+    input:not([type=checkbox]), select { min-width: 0; border: 1px solid #839488; border-radius: 7px; padding: .4rem .55rem; background: white }
+    input[type=number] { width: 5rem }
+    button { border: 0; border-radius: 7px; background: #205738; color: white; padding: .55rem .85rem; cursor: pointer }
+    button:disabled { opacity: .65; cursor: default }
+    ul { list-style: none; margin: 0; padding: 0 }
+    li { padding: .4rem 0 }
+    .total { border-top: 1px solid #d5dfd6; padding-top: .75rem; font-size: 1.2rem }
+    .error { color: #982c20 }
+    [v-cloak] { display: none }
+    @media (max-width: 44rem) { .layout { grid-template-columns: 1fr } main { margin-top: 1.5rem } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Корзина</h1>
+  <p id="startup-status" role="status">Загружаем страницу корзины…</p>
+  <noscript>Для расчёта корзины включите JavaScript.</noscript>
+  <div id="cart" v-cloak>
+    <p v-if="catalogLoading" role="status">Загружаем товары…</p>
+    <div v-else-if="catalogError">
+      <p class="error" role="alert">{{ catalogError }}</p>
+      <button type="button" @click="loadCatalog">Повторить загрузку</button>
+    </div>
+    <div v-else class="layout">
+      <form class="panel" @submit.prevent="calculate" @input="clearQuote" @change="clearQuote">
+        <h2>Товары</h2>
+        <fieldset :disabled="calculating">
+          <label class="product" v-for="product in products" :key="product.sku">
+            <span>{{ product.name }} <small>{{ money(product.price) }} / шт.</small></span>
+            <input v-model.number="quantities[product.sku]" type="number" min="0" max="999" step="1" required>
+          </label>
+          <label class="check"><input v-model="registered" type="checkbox"> Зарегистрированный покупатель</label>
+          <label>Промокод <input v-model.trim="promoCode" maxlength="32" autocomplete="off"></label>
+          <label>Доставка
+            <select v-model="delivery">
+              <option value="standard">Стандартная</option>
+              <option value="express">Экспресс</option>
+            </select>
+          </label>
+          <button type="submit">{{ calculating ? 'Считаем…' : 'Рассчитать' }}</button>
+        </fieldset>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+      </form>
+      <section class="panel" aria-labelledby="quote-title" :aria-busy="calculating">
+        <h2 id="quote-title">Расчёт</h2>
+        <p v-if="calculating" role="status">Рассчитываем корзину…</p>
+        <template v-else-if="quote">
+          <ul>
+            <li v-for="line in quote.lines" :key="line.sku">
+              <div class="amount"><span>{{ line.name }}</span><strong>{{ money(line.total) }}</strong></div>
+              <small>{{ line.quantity }} × {{ money(line.unitPrice) }}</small>
+            </li>
+          </ul>
+          <p v-if="promoMessage" role="status">{{ promoMessage }}</p>
+          <p v-if="quote.gift">Подарок · {{ quote.gift.name }}</p>
+          <p class="amount"><span>Товары</span><strong>{{ money(quote.subtotal) }}</strong></p>
+          <p class="amount"><span>Доставка</span><strong>{{ quote.delivery.amount ? money(quote.delivery.amount) : 'Бесплатно' }}</strong></p>
+          <p class="amount total"><strong>Итого</strong><strong>{{ money(quote.total) }}</strong></p>
+          <h2>Платежи</h2>
+          <ul>
+            <li class="amount" v-for="payment in quote.payments" :key="payment.seller">
+              <span>{{ payment.name }}</span><strong>{{ money(payment.amount) }}</strong>
+            </li>
+          </ul>
+        </template>
+        <p v-else class="secondary">Укажите количество товаров и нажмите «Рассчитать».</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.47/dist/vue.global.prod.js"></script>
+<script>
+  const startup = document.getElementById('startup-status');
+  const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
+
+  if (!window.Vue) {
+    startup.textContent = 'Не удалось загрузить Vue. Проверьте подключение и обновите страницу.';
+  } else {
+    Vue.createApp({
+      data() {
+        return {
+          products: [], quantities: {}, registered: false, promoCode: '', delivery: 'standard',
+          catalogLoading: true, catalogError: '', calculating: false, error: '', quote: null,
+        };
+      },
+      computed: {
+        promoMessage() {
+          const promo = this.quote.promo;
+          return {
+            applied: `Промокод применён · скидка ${promo.percent}%`,
+            unknown: 'Промокод не найден.',
+            inactive: 'Промокод сейчас не действует.',
+            minimum_not_met: 'Сумма корзины ниже минимума для промокода.',
+          }[promo.status];
+        },
+      },
+      mounted() {
+        startup.hidden = true;
+        this.loadCatalog();
+      },
+      methods: {
+        money: amount => rubles.format(amount),
+        clearQuote() {
+          this.error = '';
+          this.quote = null;
+        },
+        async loadCatalog() {
+          this.catalogLoading = true;
+          this.catalogError = '';
+          try {
+            const response = await fetch('/api/catalog');
+            if (!response.ok) throw new Error();
+            const { products } = await response.json();
+            this.quantities = Object.fromEntries(products.map(({ sku }) => [sku, 0]));
+            this.products = products;
+          } catch {
+            this.catalogError = 'Не удалось загрузить товары.';
+          } finally {
+            this.catalogLoading = false;
+          }
+        },
+        async calculate() {
+          if (this.calculating) return;
+          this.clearQuote();
+          const items = Object.entries(this.quantities)
+            .filter(([, quantity]) => quantity > 0)
+            .map(([sku, quantity]) => ({ sku, quantity }));
+          if (!items.length) {
+            this.error = 'Добавьте хотя бы один товар.';
+            return;
+          }
+          this.calculating = true;
+          try {
+            const response = await fetch('/api/cart/calculate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                items, registered: this.registered, promoCode: this.promoCode || null, delivery: this.delivery,
+              }),
+            });
+            if (response.status === 422) {
+              this.error = 'Проверьте количество товаров и формат промокода.';
+              return;
+            }
+            if (!response.ok) throw new Error();
+            this.quote = await response.json();
+          } catch {
+            this.error = 'Не удалось рассчитать корзину. Попробуйте ещё раз.';
+          } finally {
+            this.calculating = false;
+          }
+        },
+      },
+    }).mount('#cart');
+  }
+</script>
+</body>
+</html>
