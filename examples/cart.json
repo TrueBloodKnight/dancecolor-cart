@@ -1,0 +1,9 @@
+{
+  "items": [
+    {"sku": "whey", "quantity": 2},
+    {"sku": "shirt", "quantity": 1}
+  ],
+  "registered": true,
+  "promoCode": "TEAM10",
+  "delivery": "standard"
+}
