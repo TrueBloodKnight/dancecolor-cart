@@ -1,0 +1,31 @@
+{
+  "products": {
+    "whey": {"name": "Сывороточный протеин", "price": 2499, "seller": "nutrition", "categories": ["protein", "featured"]},
+    "bar": {"name": "Протеиновый батончик", "price": 159, "seller": "nutrition", "categories": ["protein"]},
+    "shirt": {"name": "Футболка", "price": 1799, "seller": "merch", "categories": ["clothing"]},
+    "shaker": {"name": "Шейкер", "price": 499, "seller": "merch", "categories": ["accessories"]}
+  },
+  "categories": {
+    "nutrition": {"promotion": {"percent": 12, "from": "2026-12-01", "through": "2026-12-31"}},
+    "protein": {"parent": "nutrition"},
+    "featured": {"hidden": true, "promotion": {"percent": 30, "from": "2026-12-01", "through": "2026-12-31"}},
+    "clothing": {"promotion": {"percent": 15, "from": "2026-12-10", "through": "2026-12-25"}},
+    "accessories": {}
+  },
+  "promoCodes": {
+    "START7": {"percent": 7, "from": "2026-01-01", "through": "2027-12-31"},
+    "TEAM10": {"percent": 10, "minimum": 3500, "from": "2026-01-01", "through": "2027-12-31"}
+  },
+  "registrationPercent": 5,
+  "sellers": {
+    "nutrition": "ООО Спортпит",
+    "merch": "ООО Спортмерч"
+  },
+  "gift": {"minimum": 3500, "sku": "shaker"},
+  "delivery": {
+    "standard": 350,
+    "express": 750,
+    "freeFrom": 3000,
+    "preferredSeller": "nutrition"
+  }
+}
